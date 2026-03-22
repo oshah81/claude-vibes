@@ -1,0 +1,413 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Turing Bifurcation game</title>
+    <style>
+        body {
+            margin: 0;
+            padding: 20px;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            font-family: Arial, sans-serif;
+        }
+        
+        h1 {
+            color: white;
+            margin-bottom: 20px;
+        }
+        
+        canvas {
+            border: 3px solid white;
+            background-color: #1a1a2e;
+            display: block;
+            box-shadow: 0 10px 40px rgba(0, 0, 0, 0.3);
+        }
+        
+        #info {
+            color: white;
+            margin-top: 20px;
+            text-align: center;
+            font-size: 14px;
+        }
+        
+        #gameStatus {
+            color: #4ade80;
+            font-weight: bold;
+            margin-top: 10px;
+        }
+    </style>
+    <div id="gameControls" style="margin-top: 20px; display: flex; gap: 15px; justify-content: center; align-items: center; flex-wrap: wrap;">
+        <select id="patternSelect" style="padding: 8px 15px; font-size: 16px; cursor: pointer; background-color: #f87171; color: white; border: none; border-radius: 5px; font-weight: bold;">
+            <option value="default">Pattern: Default (Left White, Right Dark)</option>
+            <option value="checkerboard">Pattern: Checkerboard</option>
+            <option value="stripes">Pattern: Stripes</option>
+            <option value="random">Pattern: Random</option>
+        </select>
+        
+        <div style="display: flex; gap: 10px; align-items: center;">
+            <label for="rowInput" style="color: white; font-weight: bold;">Rows:</label>
+            <input id="rowInput" type="number" min="1" max="50" value="10" style="width: 60px; padding: 8px; font-size: 16px; border: none; border-radius: 5px;">
+        </div>
+        
+        <div style="display: flex; gap: 10px; align-items: center;">
+            <label for="colInput" style="color: white; font-weight: bold;">Columns:</label>
+            <input id="colInput" type="number" min="1" max="100" value="25" style="width: 60px; padding: 8px; font-size: 16px; border: none; border-radius: 5px;">
+        </div>
+        
+        <div style="display: flex; gap: 10px; align-items: center;">
+            <label for="speedXInput" style="color: white; font-weight: bold;">Speed X:</label>
+            <input id="speedXInput" type="number" min="3" max="20" value="4" style="width: 60px; padding: 8px; font-size: 16px; border: none; border-radius: 5px;">
+        </div>
+        
+        <div style="display: flex; gap: 10px; align-items: center;">
+            <label for="speedYInput" style="color: white; font-weight: bold;">Speed Y:</label>
+            <input id="speedYInput" type="number" min="3" max="20" value="3" style="width: 60px; padding: 8px; font-size: 16px; border: none; border-radius: 5px;">
+        </div>
+        
+        <button id="resetButton" style="padding: 10px 20px; font-size: 16px; cursor: pointer; background-color: #fbbf24; color: #1a1a2e; border: none; border-radius: 5px; font-weight: bold;">Reset Balls</button>
+        
+        <button id="startButton" style="padding: 10px 20px; font-size: 16px; cursor: pointer; background-color: #4ade80; color: #1a1a2e; border: none; border-radius: 5px; font-weight: bold;">Start Game</button>
+    </div>
+
+    <script>
+        // Button event listeners
+        document.getElementById('startButton').addEventListener('click', () => {
+            ballSpeedX = parseInt(document.getElementById('speedXInput').value) || 4;
+            ballSpeedY = parseInt(document.getElementById('speedYInput').value) || 3;
+            startGame();
+        });
+
+        document.getElementById('resetButton').addEventListener('click', () => {
+            if (game.gameActive) {
+                resetBall();
+                resetBall2();
+            }
+        });
+
+        document.getElementById('patternSelect').addEventListener('change', (e) => {
+            currentPattern = e.target.value;
+            initBricks();
+        });
+    </script>
+    <h1>An illustration of Turing patterns: inhibitors and promoters</h1>
+    <canvas id="gameCanvas" width="1000" height="400"></canvas>
+    <div id="info">
+        <div style="color: white; margin-top: 20px; text-align: center; font-size: 16px;">
+            White: <span id="whiteCount" style="color: #eee; font-weight: bold;">0</span> | Dark: <span id="darkCount" style="color: #888; font-weight: bold;">0</span>
+        </div>
+        <div id="gameStatus"></div>
+    </div>
+	<footer>
+		<div>Credit to <a href="https://bsky.app/profile/markodenic.com/post/3lptlcet6as2s" target="_blank">@markodenic</a> for the idea, <a href="">Claude ai</a> for implementation.</div>
+	</footer>
+
+    <script>
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+
+        // Game objects
+        const game = {
+            gameActive: false,
+            gameOver: false
+        };
+
+        let currentPattern = 'default';
+        let ballSpeedX = 4;  // dx speed
+        let ballSpeedY = 3;  // dy speed
+
+        // Ball 1
+        const ball = {
+            x: canvas.width / 2,
+            y: canvas.height / 2,
+            radius: 12,
+            dx: -4,
+            dy: 3,
+            speed: 5
+        };
+
+        // Ball 2
+        const ball2 = {
+            x: canvas.width / 4,
+            y: canvas.height / 2,
+            radius: 12,
+            dx: -4,
+            dy: 3,
+            speed: 5
+        };
+
+        // Bricks (arranged vertically on left side)
+        let bricks = [];
+        const brickConfig = {
+            rows: 10,
+            cols: 25,
+            width: 40,
+            height: 40,
+            padding: 0,
+            offsetLeft: 0,
+            offsetTop: 0
+        };
+
+        function initBricks() {
+            // Read current values from input fields
+            const rows = parseInt(document.getElementById('rowInput').value) || brickConfig.rows;
+            const cols = parseInt(document.getElementById('colInput').value) || brickConfig.cols;
+            
+            // Resize canvas to fit the grid (cols = width, rows = height)
+            canvas.width = cols * brickConfig.width;
+            canvas.height = rows * brickConfig.height;
+            
+            bricks = [];
+            for (let row = 0; row < rows; row++) {
+                for (let col = 0; col < cols; col++) {
+                    const brickX = brickConfig.offsetLeft + col * (brickConfig.width + brickConfig.padding);
+                    const brickY = brickConfig.offsetTop + row * (brickConfig.height + brickConfig.padding);
+                    
+                    let isActive = true;
+                    
+                    // Determine active state based on selected pattern
+                    if (currentPattern === 'default') {
+                        // Left half is active (black), right half is inactive (white)
+                        isActive = brickX < canvas.width / 2;
+                    } else if (currentPattern === 'checkerboard') {
+                        // Checkerboard pattern
+                        isActive = (row + col) % 2 === 0;
+                    } else if (currentPattern === 'stripes') {
+                        // Vertical stripes
+                        isActive = col % 2 === 0;
+                    } else if (currentPattern === 'random') {
+                        // Random pattern
+                        isActive = Math.random() > 0.5;
+                    }
+                    
+                    bricks.push({
+                        x: brickX,
+                        y: brickY,
+                        width: brickConfig.width,
+                        height: brickConfig.height,
+                        active: isActive,
+                        color: '#eee'
+                    });
+                }
+            }
+        }
+
+        // Input handling
+        const keys = {};
+        document.addEventListener('keydown', (e) => {
+            keys[e.key.toLowerCase()] = true;
+            if ((e.key === 'w' || e.key === 'W' || e.key === 'ArrowUp') && !game.gameActive) {
+                startGame();
+            }
+        });
+        document.addEventListener('keyup', (e) => {
+            keys[e.key.toLowerCase()] = false;
+        });
+        
+        // Event listeners handled by buttons below
+
+        function updateBrickCounts() {
+            const whiteCount = bricks.filter(b => b.active).length;
+            const darkCount = bricks.filter(b => !b.active).length;
+            document.getElementById('whiteCount').textContent = whiteCount;
+            document.getElementById('darkCount').textContent = darkCount;
+        }
+
+        function startGame() {
+            resetBall();
+            resetBall2();
+            initBricks();
+            game.gameActive = true;
+            game.gameOver = false;
+        }
+
+        function resetBall() {
+            // Ball 1 starts in right half (50% to 100%)
+            ball.x = canvas.width * 0.5 + Math.random() * (canvas.width * 0.5 - ball.radius * 2);
+            ball.y = Math.random() * (canvas.height - ball.radius * 2) + ball.radius;
+            ball.dx = -ballSpeedX;
+            ball.dy = (Math.random() - 0.5) * ballSpeedY * 2;
+        }
+
+        function resetBall2() {
+            // Ball 2 starts in left half (0% to 50%)
+            ball2.x = Math.random() * (canvas.width * 0.5 - ball2.radius * 2) + ball2.radius;
+            ball2.y = Math.random() * (canvas.height - ball2.radius * 2) + ball2.radius;
+            ball2.dx = -ballSpeedX;
+            ball2.dy = (Math.random() - 0.5) * ballSpeedY * 2;
+        }
+
+        function update() {
+            if (!game.gameActive) return;
+            ball.x += ball.dx;
+            ball.y += ball.dy;
+
+            // Ball collision with top and bottom
+            if (ball.y - ball.radius < 0 || ball.y + ball.radius > canvas.height) {
+                ball.dy = -ball.dy;
+                ball.y = Math.max(ball.radius, Math.min(canvas.height - ball.radius, ball.y));
+            }
+
+            // Ball collision with left wall - bounce instead of game over
+            if (ball.x - ball.radius < 0) {
+                ball.dx = -ball.dx;
+                ball.x = ball.radius;
+            }
+
+            // Ball collision with right wall
+            if (ball.x + ball.radius > canvas.width) {
+                ball.dx = -ball.dx;
+                ball.x = canvas.width - ball.radius;
+            }
+
+            // ====== PLAYER 2 BALL PHYSICS ======
+            // Ball 2 movement
+            ball2.x += ball2.dx;
+            ball2.y += ball2.dy;
+
+            // Ball 2 collision with top and bottom
+            if (ball2.y - ball2.radius < 0 || ball2.y + ball2.radius > canvas.height) {
+                ball2.dy = -ball2.dy;
+                ball2.y = Math.max(ball2.radius, Math.min(canvas.height - ball2.radius, ball2.y));
+            }
+
+            // Ball 2 collision with right wall - bounce
+            if (ball2.x + ball2.radius > canvas.width) {
+                ball2.dx = -ball2.dx;
+                ball2.x = canvas.width - ball2.radius;
+            }
+
+            // Ball 2 collision with left wall
+            if (ball2.x - ball2.radius < 0) {
+                ball2.dx = -ball2.dx;
+                ball2.x = ball2.radius;
+            }
+
+            // Ball 2 collision with inactive bricks - activate them (turn them white)
+            for (let brick of bricks) {
+                if (brick.active) continue;
+
+                if (
+                    ball2.x + ball2.radius > brick.x &&
+                    ball2.x - ball2.radius < brick.x + brick.width &&
+                    ball2.y + ball2.radius > brick.y &&
+                    ball2.y - ball2.radius < brick.y + brick.height
+                ) {
+                    brick.active = true;
+
+                    // Determine which side was hit
+                    const overlapLeft = (ball2.x + ball2.radius) - brick.x;
+                    const overlapRight = (brick.x + brick.width) - (ball2.x - ball2.radius);
+                    const overlapTop = (ball2.y + ball2.radius) - brick.y;
+                    const overlapBottom = (brick.y + brick.height) - (ball2.y - ball2.radius);
+
+                    const minOverlap = Math.min(overlapLeft, overlapRight, overlapTop, overlapBottom);
+
+                    if (minOverlap === overlapLeft || minOverlap === overlapRight) {
+                        ball2.dx = -ball2.dx;
+                    } else {
+                        ball2.dy = -ball2.dy;
+                    }
+                }
+            }
+
+            // Ball 1 collision with active bricks - deactivate them
+            for (let brick of bricks) {
+                if (!brick.active) continue;
+
+                if (
+                    ball.x + ball.radius > brick.x &&
+                    ball.x - ball.radius < brick.x + brick.width &&
+                    ball.y + ball.radius > brick.y &&
+                    ball.y - ball.radius < brick.y + brick.height
+                ) {
+                    brick.active = false;
+
+                    // Determine which side was hit
+                    const overlapLeft = (ball.x + ball.radius) - brick.x;
+                    const overlapRight = (brick.x + brick.width) - (ball.x - ball.radius);
+                    const overlapTop = (ball.y + ball.radius) - brick.y;
+                    const overlapBottom = (brick.y + brick.height) - (ball.y - ball.radius);
+
+                    const minOverlap = Math.min(overlapLeft, overlapRight, overlapTop, overlapBottom);
+
+                    if (minOverlap === overlapLeft || minOverlap === overlapRight) {
+                        ball.dx = -ball.dx;
+                    } else {
+                        ball.dy = -ball.dy;
+                    }
+                }
+            }
+
+            // Check win condition
+            if (bricks.every(b => !b.active)) {
+                game.gameActive = false;
+                document.getElementById('gameStatus').textContent = `Pattern formation complete`;
+                initBricks();
+            }
+        }
+
+        function draw() {
+            // Clear canvas
+            ctx.fillStyle = '#1a1a2e';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+            // Draw bricks
+            for (let brick of bricks) {
+                if (brick.active) {
+                    ctx.fillStyle = brick.color;
+                    ctx.fillRect(brick.x, brick.y, brick.width, brick.height);
+                }
+            }
+
+            // Draw ball 1
+            if (game.gameActive) {
+                ctx.fillStyle = '#fbbf24';
+                ctx.beginPath();
+                ctx.arc(ball.x, ball.y, ball.radius, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.strokeStyle = 'white';
+                ctx.lineWidth = 1;
+                ctx.stroke();
+
+                // Draw ball 2
+                ctx.fillStyle = '#f87171';
+                ctx.beginPath();
+                ctx.arc(ball2.x, ball2.y, ball2.radius, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.strokeStyle = 'white';
+                ctx.lineWidth = 1;
+                ctx.stroke();
+            }
+
+            // Draw start message
+            if (!game.gameActive && !game.gameOver) {
+                ctx.fillStyle = 'rgba(0, 0, 0, 0.5)';
+                ctx.fillRect(0, 0, canvas.width, canvas.height);
+                ctx.fillStyle = 'white';
+                ctx.font = '24px Arial';
+                ctx.textAlign = 'center';
+                ctx.fillText('Click to Start', canvas.width / 2, canvas.height / 2);
+            }
+            
+            // Update brick counts display
+            updateBrickCounts();
+        }
+
+        function gameLoop() {
+            update();
+            draw();
+            requestAnimationFrame(gameLoop);
+        }
+
+        // Initialize and start
+        initBricks();
+        gameLoop();
+    </script>
+</body>
+</html>
